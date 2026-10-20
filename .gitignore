@@ -10,4 +10,5 @@
 !example/*
 !tests/
 !tests/__init__.py
+!tests/test_sensor.py
 !tests/test_trashapi.py

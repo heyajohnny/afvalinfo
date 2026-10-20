@@ -152,4 +152,6 @@ If there are any problems with the integration, first check the entity's availab
 
 Most municipalities still use [TrashAPI](https://trashapi.azurewebsites.net/index.html). An HTTP error, timeout, or invalid response now leaves the entities unavailable while preserving the last successful collection data. This distinguishes an upstream outage from an empty collection calendar. Gooise Meren uses GAD's collection calendar directly and no longer depends on TrashAPI.
 
+An available entity with state `unknown` and `error: false` means the provider responded successfully but did not publish another collection for that waste type in the returned calendar period. This is expected for seasonal collections such as Christmas trees.
+
 If the error says that an address was not found, verify it on the local collector's website. For provider or response errors, retry later and include the redacted Home Assistant diagnostics when creating an issue [here](https://github.com/heyajohnny/afvalinfo/issues).

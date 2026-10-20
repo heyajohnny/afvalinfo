@@ -42,7 +42,11 @@ from .const.const import (
     SENSOR_PREFIX,
     SENSOR_TYPES,
 )
-from .location.trashapi import AfvalinfoProviderError, TrashApiAfval
+from .location.trashapi import (
+    AfvalinfoProviderError,
+    AfvalinfoProviderState,
+    TrashApiAfval,
+)
 from .sensortoday import AfvalInfoTodaySensor
 from .sensortomorrow import AfvalInfoTomorrowSensor
 
@@ -214,7 +218,7 @@ class AfvalinfoData:
         resources,
         get_cleanprofs_data,
     ):
-        self.data = None
+        self.provider_state = AfvalinfoProviderState()
         self.location = location
         self.postcode = postcode
         self.street_number = street_number
@@ -223,9 +227,22 @@ class AfvalinfoData:
         self.get_whole_year = get_whole_year
         self.resources = resources
         self.get_cleanprofs_data = get_cleanprofs_data
-        self.available = False
-        self.last_error = None
-        self.last_error_type = None
+
+    @property
+    def data(self):
+        return self.provider_state.data
+
+    @property
+    def available(self):
+        return self.provider_state.available
+
+    @property
+    def last_error(self):
+        return self.provider_state.last_error
+
+    @property
+    def last_error_type(self):
+        return self.provider_state.last_error_type
 
     # This will make sure that we can't execute it more often
     # than the MIN_TIME_BETWEEN_UPDATES
@@ -243,9 +260,7 @@ class AfvalinfoData:
                 self.get_cleanprofs_data,
             )
         except AfvalinfoProviderError as exc:
-            self.available = False
-            self.last_error = str(exc)
-            self.last_error_type = exc.error_type
+            self.provider_state.record_failure(exc)
             _LOGGER.error(
                 "Waste collection update failed for municipality %s: %s",
                 self.location,
@@ -253,10 +268,7 @@ class AfvalinfoData:
             )
             return
 
-        self.data = data
-        self.available = True
-        self.last_error = None
-        self.last_error_type = None
+        self.provider_state.record_success(data)
 
 
 class AfvalinfoSensor(Entity):
@@ -329,118 +341,66 @@ class AfvalinfoSensor(Entity):
     # Run this every minute
     @Throttle(timedelta(minutes=1))
     async def async_update(self):
-        """We are calling this often,
-        but the @Throttle on the data.async_update
-        will limit the times it will be executed
-        """
+        """Update the entity from the shared provider data."""
         await self.data.async_update()
+        if not self.data.available:
+            return
+
         waste_array = self.data.data
         self._error = False
+        self._last_update = datetime.today().strftime("%d-%m-%Y %H:%M")
+        self._state = None
+        self._year_month_day_date = None
+        self._days_until_collection_date = None
+        self._is_collection_date_today = False
+        self._whole_year_dates = []
 
-        # Loop through all the dates to put the dates in the whole_year_dates attribute
-        if self._get_whole_year == True:
-            whole_year_dates = []
-            if waste_array:
-                for waste_data in waste_array:
-                    if self.type in waste_data:
-                        whole_year_dates.append(
-                            datetime.strptime(waste_data[self.type], "%Y-%m-%d").date()
-                        )
+        matching_dates = [
+            datetime.strptime(waste_data[self.type], "%Y-%m-%d").date()
+            for waste_data in waste_array or []
+            if self.type in waste_data
+        ]
+        if self._get_whole_year:
+            self._whole_year_dates = matching_dates
+        if not matching_dates:
+            return
 
-                self._whole_year_dates = whole_year_dates
+        collection_date = matching_dates[0]
+        self._year_month_day_date = str(collection_date)
+        self._is_collection_date_today = date.today() == collection_date
+        self._days_until_collection_date = (collection_date - date.today()).days
 
-        try:
-            if waste_array:
-                for waste_data in waste_array:
-                    if self.type in waste_data:
-                        collection_date = datetime.strptime(
-                            waste_data[self.type], "%Y-%m-%d"
+        if self.type == "restafval":
+            for obj in waste_array:
+                if "restafvaldiftardate" in obj:
+                    self._last_collection_date = str(
+                        datetime.strptime(
+                            obj["restafvaldiftardate"], "%Y-%m-%d"
                         ).date()
+                    )
+                    break
+            for obj in waste_array:
+                if "restafvaldiftarcollections" in obj:
+                    self._total_collections_this_year = obj[
+                        "restafvaldiftarcollections"
+                    ]
+                    break
 
-                        # Date in date format "%Y-%m-%d"
-                        self._year_month_day_date = str(collection_date)
+        if not any(part in self.date_format for part in ("a", "A", "b", "B")):
+            self._state = collection_date.strftime(self.date_format)
+            return
 
-                        if collection_date:
-                            # Set the values of the sensor
-                            self._last_update = datetime.today().strftime(
-                                "%d-%m-%Y %H:%M"
-                            )
-
-                            # Is the collection date today?
-                            self._is_collection_date_today = (
-                                date.today() == collection_date
-                            )
-
-                            # Get the diftar data
-                            if self.type == "restafval":
-                                for obj in waste_array:
-                                    if "restafvaldiftardate" in obj:
-                                        self._last_collection_date = str(
-                                            datetime.strptime(
-                                                obj["restafvaldiftardate"], "%Y-%m-%d"
-                                            ).date()
-                                        )
-                                        break
-                                for obj in waste_array:
-                                    if "restafvaldiftarcollections" in obj:
-                                        self._total_collections_this_year = obj[
-                                            "restafvaldiftarcollections"
-                                        ]
-                                        break
-
-                            # Days until collection date
-                            delta = collection_date - date.today()
-                            self._days_until_collection_date = delta.days
-
-                            # if the date does not contain a named day or month, return the date as normal
-                            if (
-                                self.date_format.find("a") == -1
-                                and self.date_format.find("A") == -1
-                                and self.date_format.find("b") == -1
-                                and self.date_format.find("B") == -1
-                            ):
-                                self._state = collection_date.strftime(self.date_format)
-                                break  # we have a result, break the loop
-                            # else convert the named values to the locale names
-                            edited_date_format = self.date_format.replace("%a", "EEE")
-                            edited_date_format = edited_date_format.replace(
-                                "%A", "EEEE"
-                            )
-                            edited_date_format = edited_date_format.replace("%b", "MMM")
-                            edited_date_format = edited_date_format.replace(
-                                "%B", "MMMM"
-                            )
-
-                            # half babel, half date string... something like EEEE 04-MMMM-2020
-                            half_babel_half_date = collection_date.strftime(
-                                edited_date_format
-                            )
-
-                            # replace the digits with qquoted digits 01 --> '01'
-                            half_babel_half_date = re.sub(
-                                r"(\d+)", r"'\1'", half_babel_half_date
-                            )
-                            # transform the EEE, EEEE etc... to a real locale date, with babel
-                            locale_date = await async_format_date(
-                                self.hass,
-                                collection_date,
-                                half_babel_half_date,
-                                self.locale,
-                            )
-
-                            self._state = locale_date
-                            break  # we have a result, break the loop
-                        # collection_date empty
-                        raise ValueError
-                    # else:
-                    # No matching result data for current waste type, no problem
-            else:
-                raise ValueError
-        except ValueError:
-            self._error = True
-            self._state = None
-            self._year_month_day_date = None
-            self._days_until_collection_date = None
-            self._is_collection_date_today = False
-            self._whole_year_dates = []
-            self._last_update = datetime.today().strftime("%d-%m-%Y %H:%M")
+        edited_date_format = (
+            self.date_format.replace("%a", "EEE")
+            .replace("%A", "EEEE")
+            .replace("%b", "MMM")
+            .replace("%B", "MMMM")
+        )
+        half_babel_half_date = collection_date.strftime(edited_date_format)
+        half_babel_half_date = re.sub(r"(\d+)", r"'\1'", half_babel_half_date)
+        self._state = await async_format_date(
+            self.hass,
+            collection_date,
+            half_babel_half_date,
+            self.locale,
+        )

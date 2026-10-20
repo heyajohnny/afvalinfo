@@ -9,6 +9,7 @@ import requests
 
 from custom_components.afvalinfo.location.trashapi import (
     AfvalinfoConnectionError,
+    AfvalinfoProviderState,
     AfvalinfoResponseError,
     TrashApiAfval,
 )
@@ -128,3 +129,23 @@ class TrashApiTests(unittest.TestCase):
                         "other", "0000AA", 1, "", "", True, ["gft"], False
                     )
                 )
+
+    def test_provider_state_retains_data_during_failure_and_recovers(self):
+        state = AfvalinfoProviderState()
+        original_data = [{"gft": "2026-10-19"}]
+
+        state.record_success(original_data)
+        state.record_failure(AfvalinfoConnectionError("provider timed out"))
+
+        self.assertIs(state.data, original_data)
+        self.assertFalse(state.available)
+        self.assertEqual(state.last_error, "provider timed out")
+        self.assertEqual(state.last_error_type, "connection_error")
+
+        recovered_data = [{"gft": "2026-10-26"}]
+        state.record_success(recovered_data)
+
+        self.assertIs(state.data, recovered_data)
+        self.assertTrue(state.available)
+        self.assertIsNone(state.last_error)
+        self.assertIsNone(state.last_error_type)

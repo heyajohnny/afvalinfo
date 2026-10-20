@@ -3,6 +3,7 @@
 """Waste collection provider clients for Afvalinfo."""
 
 import asyncio
+from dataclasses import dataclass
 from datetime import date, datetime
 from functools import partial
 from typing import Any
@@ -57,6 +58,29 @@ class AfvalinfoResponseError(AfvalinfoProviderError):
     """Raised when a provider returns an invalid response."""
 
     error_type = "invalid_response"
+
+
+@dataclass
+class AfvalinfoProviderState:
+    """Track provider availability without discarding the last good schedule."""
+
+    data: list[dict[str, Any]] | None = None
+    available: bool = False
+    last_error: str | None = None
+    last_error_type: str | None = None
+
+    def record_success(self, data: list[dict[str, Any]]) -> None:
+        """Store a successful provider response and clear the prior failure."""
+        self.data = data
+        self.available = True
+        self.last_error = None
+        self.last_error_type = None
+
+    def record_failure(self, error: AfvalinfoProviderError) -> None:
+        """Mark the provider unavailable while retaining the last good data."""
+        self.available = False
+        self.last_error = str(error)
+        self.last_error_type = error.error_type
 
 
 class TrashApiAfval:
