@@ -1,7 +1,7 @@
 {
   "domain": "afvalinfo",
   "name": "Afvalinfo",
-  "version": "2.2.8",
+  "version": "2.2.9",
   "config_flow": true,
   "iot_class": "cloud_polling",
   "documentation": "https://github.com/heyajohnny/afvalinfo",
@@ -13,7 +13,6 @@
     "@heyajohnny"
   ],
   "requirements": [
-    "Babel==2.8.0",
-    "python-dateutil==2.8.1"
+    "Babel==2.19.0"
   ]
 }
