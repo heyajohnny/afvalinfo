@@ -282,6 +282,32 @@ class AfvalinfoSensor(Entity):
         self._total_collections_this_year = None
         self._whole_year_dates = None
 
+    def _clear_collection_state(self):
+        """Reset the sensor when no upcoming collection date is available."""
+        self._error = True
+        self._state = None
+        self._year_month_day_date = None
+        self._days_until_collection_date = None
+        self._is_collection_date_today = False
+        self._last_update = datetime.today().strftime("%d-%m-%Y %H:%M")
+        if self._get_whole_year:
+            self._whole_year_dates = []
+
+    def _update_restafval_diftar(self, waste_array):
+        """Update restafval diftar attributes from the waste array."""
+        if self.type != "restafval" or not waste_array:
+            return
+        for obj in waste_array:
+            if "restafvaldiftardate" in obj:
+                self._last_collection_date = str(
+                    datetime.strptime(obj["restafvaldiftardate"], "%Y-%m-%d").date()
+                )
+                break
+        for obj in waste_array:
+            if "restafvaldiftarcollections" in obj:
+                self._total_collections_this_year = obj["restafvaldiftarcollections"]
+                break
+
     @property
     def icon(self):
         return self._icon
@@ -327,6 +353,7 @@ class AfvalinfoSensor(Entity):
 
                 self._whole_year_dates = whole_year_dates
 
+        collection_date_found = False
         try:
             if waste_array:
                 for waste_data in waste_array:
@@ -350,21 +377,7 @@ class AfvalinfoSensor(Entity):
                             )
 
                             # Get the diftar data
-                            if self.type == "restafval":
-                                for obj in waste_array:
-                                    if "restafvaldiftardate" in obj:
-                                        self._last_collection_date = str(
-                                            datetime.strptime(
-                                                obj["restafvaldiftardate"], "%Y-%m-%d"
-                                            ).date()
-                                        )
-                                        break
-                                for obj in waste_array:
-                                    if "restafvaldiftarcollections" in obj:
-                                        self._total_collections_this_year = obj[
-                                            "restafvaldiftarcollections"
-                                        ]
-                                        break
+                            self._update_restafval_diftar(waste_array)
 
                             # Days until collection date
                             delta = collection_date - date.today()
@@ -378,6 +391,7 @@ class AfvalinfoSensor(Entity):
                                 and self.date_format.find("B") == -1
                             ):
                                 self._state = collection_date.strftime(self.date_format)
+                                collection_date_found = True
                                 break  # we have a result, break the loop
                             # else convert the named values to the locale names
                             edited_date_format = self.date_format.replace("%a", "EEE")
@@ -407,13 +421,18 @@ class AfvalinfoSensor(Entity):
                             )
 
                             self._state = locale_date
+                            collection_date_found = True
                             break  # we have a result, break the loop
                         # collection_date empty
                         raise ValueError
-                    # else:
-                    # No matching result data for current waste type, no problem
             else:
                 raise ValueError
         except ValueError:
-            self._error = True
-            self._last_update = datetime.today().strftime("%d-%m-%Y %H:%M")
+            collection_date_found = False
+
+        # A non-empty waste array can still lack this sensor's type, for example
+        # after the last restafval date of the year. Clear the previous state so
+        # a stale collection date is not kept.
+        if not collection_date_found:
+            self._clear_collection_state()
+            self._update_restafval_diftar(waste_array)
