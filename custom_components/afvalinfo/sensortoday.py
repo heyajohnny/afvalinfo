@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-from datetime import datetime, date, timedelta
+from datetime import date, timedelta
 from .const.const import (
     ATTR_LAST_UPDATE,
     ATTR_FRIENDLY_NAME,
@@ -20,7 +20,6 @@ class AfvalInfoTodaySensor(Entity):
         self.data = data
         self.type = sensor_type
         self.friendly_name = sensor_type
-        self._last_update = None
         id_slug = slugify(id_name) if id_name else ""
         id_part = f"{id_slug} " if id_slug else ""
         self.entity_id = "sensor." + (
@@ -43,7 +42,7 @@ class AfvalInfoTodaySensor(Entity):
     @property
     def extra_state_attributes(self):
         return {
-            ATTR_LAST_UPDATE: self._last_update,
+            ATTR_LAST_UPDATE: self.data.last_update,
             ATTR_FRIENDLY_NAME: self.friendly_name,
         }
 
@@ -53,7 +52,6 @@ class AfvalInfoTodaySensor(Entity):
         but the @Throttle on the data.async_update
         will limit the times it will be executed"""
         await self.data.async_update()
-        self._last_update = datetime.today().strftime("%d-%m-%Y %H:%M")
         # use a tempState to change the real state only on a change...
         tempState = self._no_trash_text
         numberOfMatches = 0

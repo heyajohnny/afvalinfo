@@ -223,6 +223,7 @@ class AfvalinfoData:
         self.get_whole_year = get_whole_year
         self.resources = resources
         self.get_cleanprofs_data = get_cleanprofs_data
+        self.last_update = None
 
     # This will make sure that we can't execute it more often
     # than the MIN_TIME_BETWEEN_UPDATES
@@ -239,6 +240,9 @@ class AfvalinfoData:
             self.resources,
             self.get_cleanprofs_data,
         )
+        # Only stamp last_update when a fetch actually ran. Sensors poll every
+        # minute, but this method is throttled to MIN_TIME_BETWEEN_UPDATES.
+        self.last_update = datetime.today().strftime("%d-%m-%Y %H:%M")
 
 
 class AfvalinfoSensor(Entity):
@@ -274,7 +278,6 @@ class AfvalinfoSensor(Entity):
         self._icon = SENSOR_TYPES[sensor_type][1]
         self._error = False
         self._state = None
-        self._last_update = None
         self._days_until_collection_date = None
         self._is_collection_date_today = False
         self._year_month_day_date = None
@@ -289,7 +292,6 @@ class AfvalinfoSensor(Entity):
         self._year_month_day_date = None
         self._days_until_collection_date = None
         self._is_collection_date_today = False
-        self._last_update = datetime.today().strftime("%d-%m-%Y %H:%M")
         if self._get_whole_year:
             self._whole_year_dates = []
 
@@ -322,7 +324,7 @@ class AfvalinfoSensor(Entity):
             ATTR_ERROR: self._error,
             ATTR_FRIENDLY_NAME: self.friendly_name,
             ATTR_YEAR_MONTH_DAY_DATE: self._year_month_day_date,
-            ATTR_LAST_UPDATE: self._last_update,
+            ATTR_LAST_UPDATE: self.data.last_update,
             ATTR_DAYS_UNTIL_COLLECTION_DATE: self._days_until_collection_date,
             ATTR_IS_COLLECTION_DATE_TODAY: self._is_collection_date_today,
             ATTR_LAST_COLLECTION_DATE: self._last_collection_date,
@@ -366,11 +368,6 @@ class AfvalinfoSensor(Entity):
                         self._year_month_day_date = str(collection_date)
 
                         if collection_date:
-                            # Set the values of the sensor
-                            self._last_update = datetime.today().strftime(
-                                "%d-%m-%Y %H:%M"
-                            )
-
                             # Is the collection date today?
                             self._is_collection_date_today = (
                                 date.today() == collection_date

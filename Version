@@ -217,3 +217,4 @@ version: 2.2.6  20260128 - Fix reconfigure
 version: 2.2.7  20260208 - Fix for special characters in name
 version: 2.2.8  20261225 - Clear stale sensor state when no collection date matches
 version: 2.2.9  20261225 - Update Babel and drop unused python-dateutil requirement
+version: 2.2.10  20261227 - Only update last_update after a real data fetch
